@@ -5,7 +5,7 @@ from std.Path use ◌≡◌
 
 -- Tunable constants (kept in sync with src/lib.rt)
 abbrev pub MAX_FEE_BPS : ℕ
-MAX_FEE_BPS = 25
+MAX_FEE_BPS = 250
 
 abbrev pub MIN_RESERVE_CENTS : ℕ
 MIN_RESERVE_CENTS = 1000
@@ -74,4 +74,4 @@ pub escrow_split_exact_conservation :
     (principal primary_bps : ℕ)
     → primary_bps ≤ 10000
     → (split_escrow principal primary_bps).0 + (split_escrow principal primary_bps).1 ≡ principal
-escrow_split_exact_conservation principal primary_bps h = ?goal_probe
+escrow_split_exact_conservation principal primary_bps h = grind

@@ -46,16 +46,23 @@ export async function POST(
   const kernelDir = getKernelDir(id);
   const baseLib = fs.readFileSync(path.join(kernelDir, "verify/src/Lib.antt"), "utf8");
 
-  if (!baseLib.includes(mutation.find)) {
-    return NextResponse.json(
-      {
-        error: `Mutation target snippet not found in current Lib.antt (reset parameters to defaults before injecting fault).`,
-      },
-      { status: 409 }
-    );
+  let mutated: string;
+  if (baseLib.includes(mutation.find)) {
+    mutated = baseLib.replace(mutation.find, mutation.replace);
+  } else {
+    const constMatch = mutation.find.match(/^([A-Z0-9_]+)\s*=\s*\d+$/);
+    const constRe = constMatch ? new RegExp(`^${constMatch[1]}\\s*=\\s*\\d+`, "m") : null;
+    if (constRe && constRe.test(baseLib)) {
+      mutated = baseLib.replace(constRe, mutation.replace);
+    } else {
+      return NextResponse.json(
+        {
+          error: `Mutation target snippet not found in current Lib.antt (reset parameters to defaults before injecting fault).`,
+        },
+        { status: 409 }
+      );
+    }
   }
-
-  const mutated = baseLib.replace(mutation.find, mutation.replace);
   const run = await runAnttCheckOnBuffer(meta.crateName, mutated);
   const caught = run.raw.exitCode !== 0;
   const counterexampleLines = extractCounterexampleLines(run.raw.stdout, run.raw.stderr);
