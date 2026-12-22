@@ -118,7 +118,13 @@ export function useCaliperWorkspace(initialData: {
   const verifyKernel = useCallback(
     async (
       id: string,
-      opts?: { useBuffer?: boolean; allowHoles?: boolean; save?: boolean }
+      opts?: {
+        useBuffer?: boolean;
+        allowHoles?: boolean;
+        save?: boolean;
+        rtContent?: string;
+        anttContent?: string;
+      }
     ) => {
       setErrorBanner(null);
       setVerifyingIds((prev) => ({ ...prev, [id]: true }));
@@ -126,14 +132,21 @@ export function useCaliperWorkspace(initialData: {
       try {
         const isCurrent = activeKernel?.id === id;
         const payload =
-          opts?.useBuffer && isCurrent
+          opts?.rtContent !== undefined || opts?.anttContent !== undefined
             ? {
-                rtContent: rtBuffer,
-                anttContent: anttBuffer,
+                rtContent: opts.rtContent ?? (isCurrent ? rtBuffer : undefined),
+                anttContent: opts.anttContent ?? (isCurrent ? anttBuffer : undefined),
                 allowHoles: opts.allowHoles,
                 save: opts.save,
               }
-            : { allowHoles: opts?.allowHoles };
+            : opts?.useBuffer && isCurrent
+              ? {
+                  rtContent: rtBuffer,
+                  anttContent: anttBuffer,
+                  allowHoles: opts.allowHoles,
+                  save: opts.save,
+                }
+              : { allowHoles: opts?.allowHoles };
 
         const result = await postVerifyKernel(id, payload);
         setVerifyResults((prev) => ({ ...prev, [id]: result }));

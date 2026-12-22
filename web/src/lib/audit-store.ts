@@ -57,6 +57,9 @@ export function getLatestVerdictsByKernel(): Record<string, KernelLastVerdict> {
         durationMs: entry.durationMs,
         checkedAt: entry.timestamp,
         sha256: entry.sha256,
+        rtSha256: entry.rtSha256,
+        anttSha256: entry.anttSha256,
+        stale: false,
         theoremCount: theoremMatch ? Number(theoremMatch[1]) : 6,
       };
     }

@@ -180,6 +180,18 @@ export function CertificatePipelineView({
                     {certificate.typeSignature}
                   </div>
                 </div>
+                <div>
+                  <div className="text-[10px] text-[#525B62]">Source / spec provenance hashes</div>
+                  <div className="mt-0.5 text-[10.5px] text-[#3A4248]">
+                    rt:{certificate.rtSha256.slice(0, 12)} / antt:{certificate.anttSha256.slice(0, 12)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#525B62]">Source / spec sync at extraction</div>
+                  <div className="mt-0.5">
+                    <CaliperNotch status={certificate.syncStatus} />
+                  </div>
+                </div>
               </div>
 
               <div>

@@ -35,12 +35,19 @@ export function TopInstrumentRail({
   onToggleMobileRegistry,
   onToggleMobileInspector,
 }: TopInstrumentRailProps) {
+  const syncStatus = activeVerify?.sync.status ?? activeKernel?.syncStatus ?? "synced";
+  const isStale = !activeVerify && Boolean(activeKernel?.lastVerdict?.stale);
   const status = isActiveVerifying
     ? "running"
-    : activeVerify?.status ?? activeKernel?.lastVerdict?.status ?? "unchecked";
-  const exitCode = isActiveVerifying
-    ? undefined
-    : activeVerify?.exitCode ?? activeKernel?.lastVerdict?.exitCode;
+    : syncStatus === "drifted"
+      ? "drifted"
+      : isStale
+        ? "stale"
+        : activeVerify?.status ?? activeKernel?.lastVerdict?.status ?? "unchecked";
+  const exitCode =
+    isActiveVerifying || syncStatus === "drifted" || isStale
+      ? undefined
+      : activeVerify?.exitCode ?? activeKernel?.lastVerdict?.exitCode;
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#C7CDC5] bg-[#DFE2DC]">
@@ -112,6 +119,9 @@ export function TopInstrumentRail({
             <div className="font-mono text-[11px] text-[#525B62] tabular-nums">
               {verifiedCount}/{totalKernels} proved
             </div>
+            {toolchain.readOnlyMode && (
+              <div className="font-mono text-[11px] text-[#8E5B13]">Read-only</div>
+            )}
           </div>
 
           <ActionButton

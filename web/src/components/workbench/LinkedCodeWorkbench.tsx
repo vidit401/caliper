@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -26,13 +27,20 @@ interface LinkedCodeWorkbenchProps {
   bufferDirty: boolean;
   verifyResult: VerifyResult | undefined;
   isVerifying: boolean;
+  readOnlyMode: boolean;
   consoleOpen: boolean;
   onSelectLeftFile: (relPath: string) => void;
   onSelectClause: (clauseId: string | null) => void;
   onChangeRt: (value: string) => void;
   onChangeAntt: (value: string) => void;
   onRevertBuffers: () => void;
-  onVerify: (opts?: { useBuffer?: boolean; allowHoles?: boolean; save?: boolean }) => void;
+  onVerify: (opts?: {
+    useBuffer?: boolean;
+    allowHoles?: boolean;
+    save?: boolean;
+    rtContent?: string;
+    anttContent?: string;
+  }) => void;
   onProbeSymbol: (symbol: string) => void;
   onToggleConsole: () => void;
 }
@@ -46,6 +54,7 @@ export function LinkedCodeWorkbench({
   bufferDirty,
   verifyResult,
   isVerifying,
+  readOnlyMode,
   consoleOpen,
   onSelectLeftFile,
   onSelectClause,
@@ -131,6 +140,22 @@ export function LinkedCodeWorkbench({
     }
   }
 
+  function simulateRtDrift() {
+    // Modify only src/lib.rt so verify/src/Lib.antt still passes while drift detection catches the divergence
+    const constMatch = rtBuffer.match(/^pub const ([A-Z0-9_]+): u64 = (\d+);/m);
+    if (constMatch) {
+      const nextVal = Number(constMatch[2]) + 77;
+      const driftedRt = rtBuffer.replace(
+        constMatch[0],
+        `pub const ${constMatch[1]}: u64 = ${nextVal};`
+      );
+      onSelectLeftFile("src/lib.rt");
+      onChangeRt(driftedRt);
+      setEditMode(true);
+      onVerify({ useBuffer: true, rtContent: driftedRt, anttContent: anttBuffer, save: false });
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Workbench toolbar */}
@@ -172,6 +197,16 @@ export function LinkedCodeWorkbench({
           <ActionButton
             type="button"
             variant="secondary"
+            onClick={simulateRtDrift}
+            title="Sabotage only src/lib.rt to test that Caliper flags source/spec drift even when AnTT still passes"
+          >
+            <AlertTriangle className="h-3 w-3 text-[#A82E26]" />
+            <span>Test .rt drift</span>
+          </ActionButton>
+
+          <ActionButton
+            type="button"
+            variant="secondary"
             onClick={insertHoleProbe}
             disabled={!activeClause}
             title="Replace active theorem proof with ?goal_probe to inspect AnTT open goal"
@@ -197,7 +232,7 @@ export function LinkedCodeWorkbench({
             <span>Check w/ holes</span>
           </ActionButton>
 
-          {bufferDirty && (
+          {bufferDirty && !readOnlyMode && (
             <ActionButton
               type="button"
               variant="primary"
@@ -398,11 +433,19 @@ export function LinkedCodeWorkbench({
             ) : verifyResult ? (
               <span className="flex items-center gap-3">
                 <CaliperNotch status={verifyResult.status} exitCode={verifyResult.exitCode} />
+                <CaliperNotch
+                  status={verifyResult.sync.status}
+                  label={
+                    verifyResult.sync.status === "synced"
+                      ? "Source synced"
+                      : `${verifyResult.sync.mismatches.length} drift`
+                  }
+                />
                 <span className="font-mono text-[11px] text-[#525B62] tabular-nums">
                   {verifyResult.durationMs}ms
                 </span>
                 <span className="hidden font-mono text-[10.5px] text-[#525B62] md:inline">
-                  sha256:{verifyResult.sha256.slice(0, 12)}
+                  rt:{verifyResult.rtSha256.slice(0, 8)} / antt:{verifyResult.anttSha256.slice(0, 8)}
                 </span>
               </span>
             ) : (
@@ -433,6 +476,22 @@ export function LinkedCodeWorkbench({
                     {verifyResult.auditId}
                   </span>
                 </div>
+                {verifyResult.sync.status === "drifted" && (
+                  <div className="border-l-[3px] border-[#A82E26] bg-[#F2DFDD]/65 p-2 text-[#A82E26]">
+                    <div className="font-semibold">
+                      Source/spec drift detected ({verifyResult.sync.mismatches.length} issue
+                      {verifyResult.sync.mismatches.length === 1 ? "" : "s"}): standalone AnTT
+                      proof does not establish equivalence with current src/lib.rt.
+                    </div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-[#161A1D]">
+                      {verifyResult.sync.mismatches.map((m, idx) => (
+                        <li key={`${m.symbol}-${idx}`}>
+                          <span className="font-semibold">{m.symbol}</span>: {m.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {verifyResult.stdout.trim() && (
                   <pre className="m-0 whitespace-pre-wrap text-[#1D6342]">
                     {verifyResult.stdout.trim()}

@@ -48,7 +48,9 @@ export function CaliperConsole({
   const verifiedCount = ws.kernels.filter((k) => {
     const live = ws.verifyResults[k.id];
     const status = live?.status ?? k.lastVerdict?.status;
-    return status === "accepted";
+    const sync = live?.sync.status ?? k.syncStatus;
+    const stale = !live && Boolean(k.lastVerdict?.stale);
+    return status === "accepted" && sync === "synced" && !stale;
   }).length;
 
   return (
@@ -178,6 +180,7 @@ export function CaliperConsole({
                   bufferDirty={ws.bufferDirty}
                   verifyResult={activeVerify}
                   isVerifying={isActiveVerifying}
+                  readOnlyMode={ws.toolchain.readOnlyMode}
                   consoleOpen={ws.consoleOpen}
                   onSelectLeftFile={ws.setSelectedLeftFile}
                   onSelectClause={ws.setActiveClauseId}
@@ -237,6 +240,7 @@ export function CaliperConsole({
             <ContractInspectorRail
               key={`${ws.activeKernel.id}:${ws.activeKernel.parameters.map((p) => p.currentValue).join(",")}`}
               kernel={ws.activeKernel}
+              toolchain={ws.toolchain}
               activeClauseId={ws.activeClauseId}
               verifyResult={activeVerify}
               probeResult={ws.probeResult}
@@ -262,6 +266,7 @@ export function CaliperConsole({
               <ContractInspectorRail
                 key={`${ws.activeKernel.id}:${ws.activeKernel.parameters.map((p) => p.currentValue).join(",")}`}
                 kernel={ws.activeKernel}
+                toolchain={ws.toolchain}
                 activeClauseId={ws.activeClauseId}
                 verifyResult={activeVerify}
                 probeResult={ws.probeResult}

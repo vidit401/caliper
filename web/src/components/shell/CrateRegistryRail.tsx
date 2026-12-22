@@ -100,9 +100,15 @@ export function CrateRegistryRail({
             const isSelected = activeKernel?.id === k.id;
             const live = verifyResults[k.id];
             const isRunning = Boolean(verifyingIds[k.id]);
+            const effectiveSync = live?.sync.status ?? k.syncStatus;
+            const isStale = !live && Boolean(k.lastVerdict?.stale);
             const status = isRunning
               ? "running"
-              : live?.status ?? k.lastVerdict?.status ?? "unchecked";
+              : effectiveSync === "drifted"
+                ? "drifted"
+                : isStale
+                  ? "stale"
+                  : live?.status ?? k.lastVerdict?.status ?? "unchecked";
             const durationMs = live?.durationMs ?? k.lastVerdict?.durationMs;
 
             return (

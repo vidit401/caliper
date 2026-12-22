@@ -8,8 +8,12 @@ import {
   getKernelDir,
   isValidKernelId,
   readKernelMeta,
+  withKernelLock,
   writeKernelSources,
 } from "@/lib/kernel-store";
+import { runNativeRattleVerify } from "@/lib/rattle-runner";
+import { analyzeSourceSpecSync } from "@/lib/rt-sync-checker";
+import { checkPayloadSize, checkWriteGuard } from "@/lib/security";
 import type { VerifyResult } from "@/types/caliper";
 
 export const runtime = "nodejs";
@@ -20,6 +24,7 @@ const VerifyBodySchema = z.object({
   rtContent: z.string().optional(),
   allowHoles: z.boolean().optional(),
   save: z.boolean().optional(),
+  runNative: z.boolean().optional(),
 });
 
 export async function POST(
@@ -34,6 +39,10 @@ export async function POST(
   let parsedBody: z.infer<typeof VerifyBodySchema> = {};
   try {
     const raw = await req.text();
+    const sizeErr = checkPayloadSize(raw);
+    if (sizeErr) {
+      return NextResponse.json({ error: sizeErr.error }, { status: sizeErr.status });
+    }
     if (raw.trim()) {
       parsedBody = VerifyBodySchema.parse(JSON.parse(raw));
     }
@@ -44,59 +53,82 @@ export async function POST(
     );
   }
 
-  const meta = readKernelMeta(id);
-  const kernelDir = getKernelDir(id);
-  const verifyDir = path.join(kernelDir, "verify");
-
-  if (parsedBody.save && (parsedBody.rtContent !== undefined || parsedBody.anttContent !== undefined)) {
-    writeKernelSources(id, {
-      rtContent: parsedBody.rtContent,
-      anttContent: parsedBody.anttContent,
-    });
+  if (parsedBody.save) {
+    const guard = checkWriteGuard(req);
+    if (guard) {
+      return NextResponse.json({ error: guard.error }, { status: guard.status });
+    }
   }
 
-  const rtOnDisk = parsedBody.rtContent ?? fs.readFileSync(path.join(kernelDir, "src/lib.rt"), "utf8");
-  const anttToCheck =
-    parsedBody.anttContent ?? fs.readFileSync(path.join(verifyDir, "src/Lib.antt"), "utf8");
+  return withKernelLock(id, async () => {
+    const meta = readKernelMeta(id);
+    const kernelDir = getKernelDir(id);
+    const verifyDir = path.join(kernelDir, "verify");
 
-  const run =
-    parsedBody.anttContent !== undefined && !parsedBody.save
-      ? await runAnttCheckOnBuffer(meta.crateName, parsedBody.anttContent, {
-          allowHoles: parsedBody.allowHoles,
-        })
-      : await runAnttCheck(verifyDir, {
-          allowHoles: parsedBody.allowHoles,
-          noCache: true,
-        });
+    if (
+      parsedBody.save &&
+      (parsedBody.rtContent !== undefined || parsedBody.anttContent !== undefined)
+    ) {
+      writeKernelSources(id, {
+        rtContent: parsedBody.rtContent,
+        anttContent: parsedBody.anttContent,
+      });
+    }
 
-  const digest = sha256Hex(`${rtOnDisk}\n---\n${anttToCheck}`);
-  const checkedAt = new Date().toISOString();
+    const rtToCheck =
+      parsedBody.rtContent ?? fs.readFileSync(path.join(kernelDir, "src/lib.rt"), "utf8");
+    const anttToCheck =
+      parsedBody.anttContent ?? fs.readFileSync(path.join(verifyDir, "src/Lib.antt"), "utf8");
 
-  const audit = appendAuditEntry({
-    action: "verify",
-    kernelId: meta.id,
-    kernelName: meta.name,
-    status: run.status,
-    exitCode: run.raw.exitCode,
-    durationMs: run.raw.durationMs,
-    sha256: digest,
-    detail: `${meta.clauses.length} theorems checked via ${run.command}`,
+    const sync = analyzeSourceSpecSync(rtToCheck, anttToCheck);
+
+    const run =
+      parsedBody.anttContent !== undefined && !parsedBody.save
+        ? await runAnttCheckOnBuffer(meta.crateName, parsedBody.anttContent, {
+            allowHoles: parsedBody.allowHoles,
+          })
+        : await runAnttCheck(verifyDir, {
+            allowHoles: parsedBody.allowHoles,
+            noCache: true,
+          });
+
+    const nativeVerification = await runNativeRattleVerify(kernelDir, meta.crateName);
+    const digest = sha256Hex(`${rtToCheck}\n---\n${anttToCheck}`);
+    const checkedAt = new Date().toISOString();
+
+    const audit = appendAuditEntry({
+      action: "verify",
+      kernelId: meta.id,
+      kernelName: meta.name,
+      status: run.status,
+      exitCode: run.raw.exitCode,
+      durationMs: run.raw.durationMs,
+      sha256: digest,
+      rtSha256: sync.rtSha256,
+      anttSha256: sync.anttSha256,
+      syncStatus: sync.status,
+      detail: `${meta.clauses.length} theorems checked (${sync.status === "synced" ? "source/spec synced" : `${sync.mismatches.length} drift issue(s)`})`,
+    });
+
+    const response: VerifyResult = {
+      kernelId: meta.id,
+      status: run.status,
+      exitCode: run.raw.exitCode,
+      durationMs: run.raw.durationMs,
+      command: run.command,
+      stdout: run.raw.stdout,
+      stderr: run.raw.stderr,
+      sha256: digest,
+      rtSha256: sync.rtSha256,
+      anttSha256: sync.anttSha256,
+      theoremCount: meta.clauses.length,
+      diagnostics: run.diagnostics,
+      sync,
+      nativeVerification,
+      checkedAt,
+      auditId: audit.id,
+    };
+
+    return NextResponse.json(response);
   });
-
-  const response: VerifyResult = {
-    kernelId: meta.id,
-    status: run.status,
-    exitCode: run.raw.exitCode,
-    durationMs: run.raw.durationMs,
-    command: run.command,
-    stdout: run.raw.stdout,
-    stderr: run.raw.stderr,
-    sha256: digest,
-    theoremCount: meta.clauses.length,
-    diagnostics: run.diagnostics,
-    checkedAt,
-    auditId: audit.id,
-  };
-
-  return NextResponse.json(response);
 }

@@ -5,10 +5,11 @@ import clsx from "clsx";
 import { Cpu, RefreshCw, RotateCcw, SearchCode } from "lucide-react";
 import { ActionButton, CaliperNotch } from "@/components/ui/CaliperPrimitives";
 import { UnfoldingGraphSvg } from "./UnfoldingGraphSvg";
-import type { KernelDetail, ProbeResult, VerifyResult } from "@/types/caliper";
+import type { KernelDetail, ProbeResult, ToolchainInfo, VerifyResult } from "@/types/caliper";
 
 interface ContractInspectorRailProps {
   kernel: KernelDetail;
+  toolchain: ToolchainInfo;
   activeClauseId: string | null;
   verifyResult: VerifyResult | undefined;
   probeResult: ProbeResult | null;
@@ -21,6 +22,7 @@ interface ContractInspectorRailProps {
 
 export function ContractInspectorRail({
   kernel,
+  toolchain,
   activeClauseId,
   verifyResult,
   probeResult,
@@ -35,11 +37,79 @@ export function ContractInspectorRail({
   );
 
   const verdictStatus = verifyResult?.status ?? kernel.lastVerdict?.status ?? "unchecked";
+  const isStale = !verifyResult && Boolean(kernel.lastVerdict?.stale);
+  const activeSync = verifyResult?.sync ?? kernel.sync;
+  const nativeStatus =
+    verifyResult?.nativeVerification.status ??
+    (toolchain.nativeRattleAvailable ? "unchecked" : "unavailable");
   const hasParamChanges = kernel.parameters.some((p) => paramDrafts[p.key] !== p.currentValue);
   const isNonDefault = kernel.parameters.some((p) => p.currentValue !== p.defaultValue);
 
   return (
     <aside className="flex h-full w-[340px] shrink-0 flex-col overflow-y-auto border-l border-[#C7CDC5] bg-[#F5F6F3]">
+      {/* 3-Axis Verification Status Matrix */}
+      <div className="border-b border-[#C7CDC5]">
+        <div className="flex items-center justify-between border-b border-[#C7CDC5] bg-[#EAECE8] px-3 py-2">
+          <span className="text-[11px] font-semibold text-[#3A4248]">
+            Verification status
+          </span>
+          <span className="font-mono text-[10px] text-[#525B62]">
+            {toolchain.nativeRattleAvailable ? "x86-64 native" : "standalone AnTT"}
+          </span>
+        </div>
+
+        <div className="divide-y divide-[#EAECE8] text-[11.5px]">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-[#3A4248]">Native Rattle (MIR)</span>
+            <CaliperNotch
+              status={
+                nativeStatus === "verified"
+                  ? "accepted"
+                  : nativeStatus === "failed"
+                    ? "refused"
+                    : nativeStatus === "unchecked"
+                      ? "unchecked"
+                      : "unavailable"
+              }
+              label={
+                nativeStatus === "verified"
+                  ? "Verified"
+                  : nativeStatus === "failed"
+                    ? "Failed"
+                    : nativeStatus === "unchecked"
+                      ? "Ready"
+                      : "x86-64 Linux only"
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-[#3A4248]">Standalone AnTT</span>
+            <CaliperNotch
+              status={isStale ? "stale" : verdictStatus}
+              exitCode={isStale ? undefined : verifyResult?.exitCode ?? kernel.lastVerdict?.exitCode}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-[#3A4248]">Source / spec sync</span>
+            <CaliperNotch
+              status={activeSync.status}
+              label={
+                activeSync.status === "synced"
+                  ? `Synced (${activeSync.checkedConstants}c / ${activeSync.checkedFunctions}f)`
+                  : `Drifted (${activeSync.mismatches.length})`
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 bg-[#EAECE8]/45 px-3 py-1.5 font-mono text-[10px] text-[#525B62]">
+            <span title={activeSync.rtSha256}>rt: {activeSync.rtSha256.slice(0, 10)}</span>
+            <span title={activeSync.anttSha256}>antt: {activeSync.anttSha256.slice(0, 10)}</span>
+          </div>
+        </div>
+      </div>
+
       {/* Section 1: Contract Obligation Matrix */}
       <div className="border-b border-[#C7CDC5]">
         <div className="flex items-center justify-between border-b border-[#C7CDC5] bg-[#EAECE8] px-3 py-2">
@@ -187,13 +257,19 @@ export function ContractInspectorRail({
               type="button"
               variant="primary"
               onClick={() => onSynthesize(paramDrafts, false)}
-              disabled={isSynthesizing || !hasParamChanges}
+              disabled={isSynthesizing || !hasParamChanges || toolchain.readOnlyMode}
               className="flex-1"
             >
               <Cpu className="h-3 w-3" />
-              <span>{isSynthesizing ? "Synthesizing" : "Synthesize & prove"}</span>
+              <span>
+                {toolchain.readOnlyMode
+                  ? "Read-only mode"
+                  : isSynthesizing
+                    ? "Synthesizing"
+                    : "Synthesize & prove"}
+              </span>
             </ActionButton>
-            {isNonDefault && (
+            {isNonDefault && !toolchain.readOnlyMode && (
               <ActionButton
                 type="button"
                 variant="secondary"

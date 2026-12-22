@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ANTT_LIB_NATIVE, ANTT_LIB_STD, resolveAnttBinary } from "./paths";
+import { detectNativeRattleCapability } from "./rattle-runner";
+import { getConfiguredApiToken, isReadOnlyMode } from "./security";
 import type { ToolchainInfo, VerdictStatus, VerifyDiagnostic } from "@/types/caliper";
 
 const execFileAsync = promisify(execFile);
@@ -60,6 +62,7 @@ async function execAntt(args: string[], cwd: string): Promise<RawExecResult> {
 export async function getToolchainInfo(): Promise<ToolchainInfo> {
   const bin = resolveAnttBinary();
   const available = fs.existsSync(bin);
+  const nativeCap = detectNativeRattleCapability();
   let version = "unavailable";
   if (available) {
     const res = await execAntt(["--version"], os.tmpdir());
@@ -70,6 +73,10 @@ export async function getToolchainInfo(): Promise<ToolchainInfo> {
     anttAvailable: available,
     anttPath: bin,
     anttVersion: version,
+    nativeRattleAvailable: nativeCap.available,
+    nativeRattleReason: nativeCap.reason,
+    readOnlyMode: isReadOnlyMode(),
+    authEnabled: getConfiguredApiToken() !== null,
     hostArch: process.arch,
     hostPlatform: process.platform,
     rattleTarget: "x86_64-linux",

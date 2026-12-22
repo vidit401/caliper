@@ -5,7 +5,15 @@ import clsx from "clsx";
 import type { VerdictStatus } from "@/types/caliper";
 
 interface CaliperNotchProps {
-  status: VerdictStatus | "caught" | "escaped" | "running";
+  status:
+    | VerdictStatus
+    | "caught"
+    | "escaped"
+    | "running"
+    | "drifted"
+    | "stale"
+    | "synced"
+    | "unavailable";
   label?: string;
   exitCode?: number;
   className?: string;
@@ -18,7 +26,12 @@ const STATUS_STYLE: Record<
   accepted: {
     bar: "bg-[#1D6342]",
     ink: "text-[#1D6342]",
-    defaultLabel: "Accepted",
+    defaultLabel: "Proof passed",
+  },
+  synced: {
+    bar: "bg-[#1D6342]",
+    ink: "text-[#1D6342]",
+    defaultLabel: "Synced",
   },
   caught: {
     bar: "bg-[#1D6342]",
@@ -30,6 +43,11 @@ const STATUS_STYLE: Record<
     ink: "text-[#A82E26]",
     defaultLabel: "Refused",
   },
+  drifted: {
+    bar: "bg-[#A82E26]",
+    ink: "text-[#A82E26]",
+    defaultLabel: "Drifted",
+  },
   escaped: {
     bar: "bg-[#A82E26]",
     ink: "text-[#A82E26]",
@@ -39,6 +57,11 @@ const STATUS_STYLE: Record<
     bar: "bg-[#8E5B13]",
     ink: "text-[#8E5B13]",
     defaultLabel: "Open goals",
+  },
+  stale: {
+    bar: "bg-[#8E5B13]",
+    ink: "text-[#8E5B13]",
+    defaultLabel: "Stale",
   },
   limit: {
     bar: "bg-[#8E5B13]",
@@ -54,6 +77,11 @@ const STATUS_STYLE: Record<
     bar: "bg-[#A82E26]",
     ink: "text-[#A82E26]",
     defaultLabel: "Error",
+  },
+  unavailable: {
+    bar: "bg-[#A6AFA5]",
+    ink: "text-[#525B62]",
+    defaultLabel: "Unavailable",
   },
   unchecked: {
     bar: "bg-[#A6AFA5]",

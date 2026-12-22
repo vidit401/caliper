@@ -1,5 +1,27 @@
 export type VerdictStatus = "accepted" | "refused" | "holes" | "limit" | "error" | "unchecked";
 
+export type NativeVerifyStatus = "verified" | "failed" | "unavailable";
+
+export type SyncStatus = "synced" | "drifted";
+
+export interface SyncMismatch {
+  kind: "constant" | "struct" | "function" | "expression" | "branch";
+  symbol: string;
+  rtSnippet: string;
+  anttSnippet: string;
+  reason: string;
+}
+
+export interface SourceSpecSyncResult {
+  status: SyncStatus;
+  rtSha256: string;
+  anttSha256: string;
+  checkedConstants: number;
+  checkedStructs: number;
+  checkedFunctions: number;
+  mismatches: SyncMismatch[];
+}
+
 export interface ContractClause {
   id: string;
   fnName: string;
@@ -94,6 +116,9 @@ export interface KernelLastVerdict {
   durationMs: number;
   checkedAt: string;
   sha256: string;
+  rtSha256?: string;
+  anttSha256?: string;
+  stale: boolean;
   theoremCount: number;
 }
 
@@ -109,6 +134,10 @@ export interface KernelSummary {
   parameterCount: number;
   rtLines: number;
   anttLines: number;
+  syncStatus: SyncStatus;
+  syncMismatchCount: number;
+  rtSha256: string;
+  anttSha256: string;
   lastVerdict: KernelLastVerdict | null;
 }
 
@@ -118,6 +147,7 @@ export interface KernelDetail extends KernelSummary {
   mutations: FaultMutation[];
   evaluator: EvaluatorConfig;
   files: CrateFileEntry[];
+  sync: SourceSpecSyncResult;
   graph: {
     nodes: UnfoldingGraphNode[];
     edges: UnfoldingGraphEdge[];
@@ -131,6 +161,16 @@ export interface VerifyDiagnostic {
   column?: number;
 }
 
+export interface NativeVerifyOutput {
+  status: NativeVerifyStatus;
+  exitCode: number | null;
+  durationMs: number;
+  command: string | null;
+  message: string;
+  stdout: string;
+  stderr: string;
+}
+
 export interface VerifyResult {
   kernelId: string;
   status: VerdictStatus;
@@ -140,8 +180,12 @@ export interface VerifyResult {
   stdout: string;
   stderr: string;
   sha256: string;
+  rtSha256: string;
+  anttSha256: string;
   theoremCount: number;
   diagnostics: VerifyDiagnostic[];
+  sync: SourceSpecSyncResult;
+  nativeVerification: NativeVerifyOutput;
   checkedAt: string;
   auditId: string;
 }
@@ -188,6 +232,9 @@ export interface CertificateResult {
   exitCode: number;
   durationMs: number;
   sha256: string;
+  rtSha256: string;
+  anttSha256: string;
+  syncStatus: SyncStatus;
   standaloneTerm: string;
   typeSignature: string;
   stderr: string;
@@ -205,6 +252,9 @@ export interface AuditEntry {
   exitCode: number;
   durationMs: number;
   sha256: string;
+  rtSha256?: string;
+  anttSha256?: string;
+  syncStatus?: SyncStatus;
   detail: string;
 }
 
@@ -212,6 +262,10 @@ export interface ToolchainInfo {
   anttAvailable: boolean;
   anttPath: string;
   anttVersion: string;
+  nativeRattleAvailable: boolean;
+  nativeRattleReason: string;
+  readOnlyMode: boolean;
+  authEnabled: boolean;
   hostArch: string;
   hostPlatform: string;
   rattleTarget: string;

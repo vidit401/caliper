@@ -1,8 +1,10 @@
+import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { appendAuditEntry } from "@/lib/audit-store";
 import { runAnttStandalone, runAnttType, sha256Hex } from "@/lib/antt-runner";
 import { getKernelDir, isValidKernelId, readKernelMeta } from "@/lib/kernel-store";
+import { analyzeSourceSpecSync } from "@/lib/rt-sync-checker";
 import type { CertificateResult } from "@/types/caliper";
 
 export const runtime = "nodejs";
@@ -25,7 +27,12 @@ export async function GET(
     return NextResponse.json({ error: "Invalid theorem parameter" }, { status: 400 });
   }
 
-  const verifyDir = path.join(getKernelDir(id), "verify");
+  const kernelDir = getKernelDir(id);
+  const verifyDir = path.join(kernelDir, "verify");
+  const rtContent = fs.readFileSync(path.join(kernelDir, "src/lib.rt"), "utf8");
+  const anttContent = fs.readFileSync(path.join(verifyDir, "src/Lib.antt"), "utf8");
+  const sync = analyzeSourceSpecSync(rtContent, anttContent);
+
   const [standalone, typeRes] = await Promise.all([
     runAnttStandalone(verifyDir, theorem),
     runAnttType(verifyDir, theorem),
@@ -42,7 +49,10 @@ export async function GET(
     exitCode: standalone.exitCode,
     durationMs: standalone.durationMs,
     sha256: digest,
-    detail: `Extracted standalone certificate for ${theorem}`,
+    rtSha256: sync.rtSha256,
+    anttSha256: sync.anttSha256,
+    syncStatus: sync.status,
+    detail: `Extracted standalone certificate for ${theorem} (${sync.status})`,
   });
 
   const result: CertificateResult = {
@@ -51,6 +61,9 @@ export async function GET(
     exitCode: standalone.exitCode,
     durationMs: standalone.durationMs,
     sha256: digest,
+    rtSha256: sync.rtSha256,
+    anttSha256: sync.anttSha256,
+    syncStatus: sync.status,
     standaloneTerm: standalone.stdout,
     typeSignature: typeRes.stdout.trim(),
     stderr: standalone.stderr.trim(),
