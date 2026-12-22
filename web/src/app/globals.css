@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+:root {
+  --bg-field: #EAECE8;
+  --bg-panel: #F5F6F3;
+  --bg-recess: #DFE2DC;
+  --bg-hover: #E3E6E0;
+  --ink-primary: #161A1D;
+  --ink-secondary: #3A4248;
+  --ink-muted: #525B62;
+  --rule-hairline: #C7CDC5;
+  --rule-strong: #A6AFA5;
+  --accent-cobalt: #1E4D7B;
+  --accent-cobalt-tint: #DCE6F0;
+  --accent-cobalt-hover: #173D63;
+  --verdict-accepted: #1D6342;
+  --verdict-accepted-tint: #DFECE5;
+  --verdict-refused: #A82E26;
+  --verdict-refused-tint: #F2DFDD;
+  --verdict-pending: #8E5B13;
+  --verdict-pending-tint: #F1E8D8;
+}
+
+@theme inline {
+  --font-sans: var(--font-ibm-plex-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-field);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 24px drafting grid background */
+.drafting-substrate {
+  background-color: var(--bg-field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M23.5 0v24M0 23.5h24' fill='none' stroke='%23161A1D' stroke-opacity='0.042' stroke-width='1'/%3E%3Cpath d='M11.5 9.5v4M9.5 11.5h4' fill='none' stroke='%23161A1D' stroke-opacity='0.075' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 24px 24px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-recess);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border-radius: 1px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+@keyframes caliper-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.animate-caliper-sweep {
+  animation: caliper-sweep 1.25s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-skeleton {
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-caliper-sweep,
+  .animate-skeleton {
+    animation: none;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-cobalt);
+  outline-offset: -2px;
+}

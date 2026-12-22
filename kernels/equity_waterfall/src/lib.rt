@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+
+//! Cliff vesting and liquidation waterfall kernel.
+//! Enforces zero vesting before the cliff, caps vested shares at the grant,
+//! and keeps senior/junior exit payouts equal to the available pool.
+
+pub const CLIFF_MONTHS: u64 = 12;
+pub const VESTING_MONTHS: u64 = 48;
+
+#[total]
+pub fn vested_shares(grant: u64, elapsed_months: u64) -> u64
+    ensures cliff_zero { elapsed_months < types.CLIFF_MONTHS → result ≡ 0 }
+    ensures full_maturity { types.VESTING_MONTHS ≤ elapsed_months → result ≡ grant }
+    ensures grant_cap { result ≤ grant }
+{
+    if elapsed_months < CLIFF_MONTHS {
+        0
+    } else if elapsed_months >= VESTING_MONTHS {
+        grant
+    } else {
+        (grant * elapsed_months) / VESTING_MONTHS
+    }
+}
+
+#[total]
+pub fn distribute_waterfall(pool: u64, senior_pref: u64) -> (u64, u64)
+    ensures conservation { result.0 + result.1 ≡ pool }
+    ensures senior_capped { result.0 ≤ senior_pref }
+    ensures senior_priority { senior_pref ≤ pool → result.0 ≡ senior_pref }
+{
+    let senior = if pool < senior_pref { pool } else { senior_pref };
+    let junior = pool - senior;
+    (senior, junior)
+}

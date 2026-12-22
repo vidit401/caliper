@@ -1,0 +1,155 @@
+{
+  "id": "clearing_ledger",
+  "name": "Clearing Ledger",
+  "domain": "Treasury & Settlement",
+  "crateName": "clearing_ledger",
+  "target": "x86_64-linux",
+  "summary": "Double-entry clearinghouse settlement kernel proving supply conservation, fee bounds, reserve protection, and zero-drift escrow splits.",
+  "clauses": [
+    {
+      "id": "fee_bounded",
+      "fnName": "compute_fee",
+      "kind": "ensures",
+      "rtLineStart": 17,
+      "rtLineEnd": 24,
+      "clauseText": "ensures fee_bounded { result ≤ amount }",
+      "theorem": "fee_never_exceeds_amount",
+      "anttLineStart": 38,
+      "anttLineEnd": 41,
+      "tactic": "grind",
+      "unfolds": ["compute_fee", "MAX_FEE_BPS"]
+    },
+    {
+      "id": "fee_ceiling",
+      "fnName": "compute_fee",
+      "kind": "ensures",
+      "rtLineStart": 17,
+      "rtLineEnd": 24,
+      "clauseText": "ensures fee_ceiling { result * 10000 ≤ amount * MAX_FEE_BPS }",
+      "theorem": "fee_respects_ceiling",
+      "anttLineStart": 43,
+      "anttLineEnd": 48,
+      "tactic": "grind",
+      "unfolds": ["compute_fee", "MAX_FEE_BPS"]
+    },
+    {
+      "id": "conservation",
+      "fnName": "settle_transfer",
+      "kind": "ensures",
+      "rtLineStart": 26,
+      "rtLineEnd": 52,
+      "clauseText": "ensures conservation { total_supply result ≡ total_supply state }",
+      "theorem": "clearing_conservation",
+      "anttLineStart": 50,
+      "anttLineEnd": 56,
+      "tactic": "grind",
+      "unfolds": ["total_supply", "settle_transfer", "compute_fee", "MIN_RESERVE_CENTS"]
+    },
+    {
+      "id": "overdraft_guard",
+      "fnName": "settle_transfer",
+      "kind": "ensures",
+      "rtLineStart": 36,
+      "rtLineEnd": 46,
+      "clauseText": "ensures overdraft_guard { state.src_bal < amount + MIN_RESERVE_CENTS → result ≡ state }",
+      "theorem": "insufficient_funds_preserves_state",
+      "anttLineStart": 58,
+      "anttLineEnd": 63,
+      "tactic": "grind",
+      "unfolds": ["settle_transfer", "MIN_RESERVE_CENTS"]
+    },
+    {
+      "id": "zero_idempotent",
+      "fnName": "settle_transfer",
+      "kind": "ensures",
+      "rtLineStart": 39,
+      "rtLineEnd": 52,
+      "clauseText": "ensures zero_idempotent { amount ≡ 0 → result ≡ state }",
+      "theorem": "zero_transfer_idempotent",
+      "anttLineStart": 65,
+      "anttLineEnd": 70,
+      "tactic": "grind",
+      "unfolds": ["settle_transfer", "compute_fee"]
+    },
+    {
+      "id": "exact_partition",
+      "fnName": "split_escrow",
+      "kind": "ensures",
+      "rtLineStart": 54,
+      "rtLineEnd": 62,
+      "clauseText": "ensures exact_partition { result.0 + result.1 ≡ principal }",
+      "theorem": "escrow_split_exact_conservation",
+      "anttLineStart": 72,
+      "anttLineEnd": 77,
+      "tactic": "grind",
+      "unfolds": ["split_escrow"]
+    }
+  ],
+  "parameters": [
+    {
+      "key": "MAX_FEE_BPS",
+      "label": "Max clearing fee (bps)",
+      "unit": "bps",
+      "defaultValue": 250,
+      "min": 0,
+      "max": 12000,
+      "safeMax": 10000,
+      "step": 25,
+      "rtPattern": "pub const MAX_FEE_BPS: u64 = {{VALUE}};",
+      "anttPattern": "MAX_FEE_BPS = {{VALUE}}"
+    },
+    {
+      "key": "MIN_RESERVE_CENTS",
+      "label": "Minimum source reserve",
+      "unit": "cents",
+      "defaultValue": 1000,
+      "min": 0,
+      "max": 100000,
+      "safeMax": 100000,
+      "step": 500,
+      "rtPattern": "pub const MIN_RESERVE_CENTS: u64 = {{VALUE}};",
+      "anttPattern": "MIN_RESERVE_CENTS = {{VALUE}}"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "drop_fee_deduction",
+      "name": "Credit full gross amount plus fee (double-mint bug)",
+      "severity": "critical",
+      "targetTheorem": "clearing_conservation",
+      "description": "Credits dst_bal with full amount instead of amount - fee while still collecting fee_pool, creating money out of thin air.",
+      "find": "dst_bal = s.dst_bal + (amount - compute_fee amount fee_bps);",
+      "replace": "dst_bal = s.dst_bal + amount;"
+    },
+    {
+      "id": "exceed_bps_cap",
+      "name": "Raise fee ceiling to 10500 bps (>100%)",
+      "severity": "critical",
+      "targetTheorem": "fee_never_exceeds_amount",
+      "description": "Sets MAX_FEE_BPS above 10000 basis points, allowing clearing fees to exceed the principal transfer amount.",
+      "find": "MAX_FEE_BPS = 250",
+      "replace": "MAX_FEE_BPS = 10500"
+    },
+    {
+      "id": "invert_reserve_guard",
+      "name": "Invert liquidity reserve comparison",
+      "severity": "high",
+      "targetTheorem": "insufficient_funds_preserves_state",
+      "description": "Flips the reserve check branch so underfunded accounts execute the debit path instead of rolling back atomically.",
+      "find": "cond (ltb s.src_bal (amount + MIN_RESERVE_CENTS))",
+      "replace": "cond (ltb (amount + MIN_RESERVE_CENTS) s.src_bal)"
+    }
+  ],
+  "evaluator": {
+    "inputs": [
+      { "key": "src_bal", "label": "Source balance (cents)", "defaultValue": 250000, "min": 0, "max": 10000000, "step": 1000 },
+      { "key": "dst_bal", "label": "Destination balance (cents)", "defaultValue": 80000, "min": 0, "max": 10000000, "step": 1000 },
+      { "key": "fee_pool", "label": "Fee pool (cents)", "defaultValue": 4500, "min": 0, "max": 1000000, "step": 100 },
+      { "key": "amount", "label": "Transfer amount (cents)", "defaultValue": 120000, "min": 0, "max": 10000000, "step": 1000 },
+      { "key": "fee_bps", "label": "Fee rate (bps)", "defaultValue": 175, "min": 0, "max": 250, "step": 5 }
+    ],
+    "probeTemplate": "settle_transfer (record { src_bal = {{src_bal}}; dst_bal = {{dst_bal}}; fee_pool = {{fee_pool}} }) {{amount}} {{fee_bps}}",
+    "probeType": "ClearingState",
+    "supplyTemplate": "total_supply (settle_transfer (record { src_bal = {{src_bal}}; dst_bal = {{dst_bal}}; fee_pool = {{fee_pool}} }) {{amount}} {{fee_bps}})"
+  }
+}

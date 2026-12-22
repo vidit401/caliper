@@ -1,0 +1,42 @@
+#![targets("x86_64-linux")]
+
+//! Multi-tenant clearance and delegation gate.
+//! Blocks cross-tenant access and revoked principals, enforces a clearance floor,
+//! and stops delegated tokens from exceeding the granter's level.
+
+pub const MIN_CLEARANCE: u64 = 2;
+pub const MAX_CLEARANCE: u64 = 5;
+
+#[derive(Copy, Clone, Drop)]
+pub struct AccessContext {
+    pub actor_tenant: u64,
+    pub res_tenant: u64,
+    pub actor_level: u64,
+    pub req_level: u64,
+    pub revoked: u64,
+}
+
+#[total]
+pub fn allow_access(ctx: AccessContext) -> bool
+    ensures tenant_isolation { ctx.actor_tenant ≢ ctx.res_tenant → result ≡ false }
+    ensures revoked_blocked { ctx.revoked ≢ 0 → result ≡ false }
+    ensures level_required { ctx.actor_level < ctx.req_level → result ≡ false }
+    ensures floor_enforced { ctx.actor_level < types.MIN_CLEARANCE → result ≡ false }
+{
+    ctx.actor_tenant == ctx.res_tenant
+        && ctx.revoked == 0
+        && ctx.actor_level >= ctx.req_level
+        && ctx.actor_level >= MIN_CLEARANCE
+}
+
+#[total]
+pub fn delegated_level(granter_level: u64, requested_cap: u64) -> u64
+    ensures no_escalation { result ≤ granter_level }
+    ensures respects_cap { result ≤ requested_cap }
+{
+    if granter_level < requested_cap {
+        granter_level
+    } else {
+        requested_cap
+    }
+}

@@ -1,0 +1,155 @@
+{
+  "id": "rbac_gate",
+  "name": "RBAC Gate",
+  "domain": "Security & Governance",
+  "crateName": "rbac_gate",
+  "target": "x86_64-linux",
+  "summary": "Multi-tenant authorization evaluator proving tenant isolation, revocation enforcement, global clearance floors, and non-escalating privilege delegation.",
+  "clauses": [
+    {
+      "id": "tenant_isolation",
+      "fnName": "allow_access",
+      "kind": "ensures",
+      "rtLineStart": 19,
+      "rtLineEnd": 30,
+      "clauseText": "ensures tenant_isolation { ctx.actor_tenant ≢ ctx.res_tenant → result ≡ false }",
+      "theorem": "cross_tenant_always_denied",
+      "anttLineStart": 32,
+      "anttLineEnd": 35,
+      "tactic": "grind",
+      "unfolds": ["allow_access"]
+    },
+    {
+      "id": "revoked_blocked",
+      "fnName": "allow_access",
+      "kind": "ensures",
+      "rtLineStart": 19,
+      "rtLineEnd": 30,
+      "clauseText": "ensures revoked_blocked { ctx.revoked ≢ 0 → result ≡ false }",
+      "theorem": "revoked_principal_always_denied",
+      "anttLineStart": 37,
+      "anttLineEnd": 40,
+      "tactic": "grind",
+      "unfolds": ["allow_access"]
+    },
+    {
+      "id": "level_required",
+      "fnName": "allow_access",
+      "kind": "ensures",
+      "rtLineStart": 19,
+      "rtLineEnd": 30,
+      "clauseText": "ensures level_required { ctx.actor_level < ctx.req_level → result ≡ false }",
+      "theorem": "insufficient_clearance_denied",
+      "anttLineStart": 42,
+      "anttLineEnd": 45,
+      "tactic": "grind",
+      "unfolds": ["allow_access"]
+    },
+    {
+      "id": "floor_enforced",
+      "fnName": "allow_access",
+      "kind": "ensures",
+      "rtLineStart": 19,
+      "rtLineEnd": 30,
+      "clauseText": "ensures floor_enforced { ctx.actor_level < MIN_CLEARANCE → result ≡ false }",
+      "theorem": "below_floor_clearance_denied",
+      "anttLineStart": 47,
+      "anttLineEnd": 50,
+      "tactic": "grind",
+      "unfolds": ["allow_access", "MIN_CLEARANCE"]
+    },
+    {
+      "id": "valid_admitted",
+      "fnName": "allow_access",
+      "kind": "ensures",
+      "rtLineStart": 19,
+      "rtLineEnd": 30,
+      "clauseText": "same_tenant × active × cleared → allow_access ctx ≡ true",
+      "theorem": "valid_same_tenant_allowed",
+      "anttLineStart": 52,
+      "anttLineEnd": 60,
+      "tactic": "grind",
+      "unfolds": ["allow_access", "MIN_CLEARANCE"]
+    },
+    {
+      "id": "no_escalation",
+      "fnName": "delegated_level",
+      "kind": "ensures",
+      "rtLineStart": 32,
+      "rtLineEnd": 42,
+      "clauseText": "ensures no_escalation { result ≤ granter_level }",
+      "theorem": "delegation_never_escalates",
+      "anttLineStart": 62,
+      "anttLineEnd": 65,
+      "tactic": "omega",
+      "unfolds": ["delegated_level"]
+    }
+  ],
+  "parameters": [
+    {
+      "key": "MIN_CLEARANCE",
+      "label": "Organization clearance floor",
+      "unit": "tier",
+      "defaultValue": 2,
+      "min": 0,
+      "max": 5,
+      "safeMax": 5,
+      "step": 1,
+      "rtPattern": "pub const MIN_CLEARANCE: u64 = {{VALUE}};",
+      "anttPattern": "MIN_CLEARANCE = {{VALUE}}"
+    },
+    {
+      "key": "MAX_CLEARANCE",
+      "label": "Maximum clearance tier",
+      "unit": "tier",
+      "defaultValue": 5,
+      "min": 1,
+      "max": 10,
+      "safeMax": 10,
+      "step": 1,
+      "rtPattern": "pub const MAX_CLEARANCE: u64 = {{VALUE}};",
+      "anttPattern": "MAX_CLEARANCE = {{VALUE}}"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "drop_tenant_check",
+      "name": "Bypass tenant isolation equality check",
+      "severity": "critical",
+      "targetTheorem": "cross_tenant_always_denied",
+      "description": "Replaces tenant matching with constant true, opening cross-tenant data exfiltration.",
+      "find": "eqb c.actor_tenant c.res_tenant",
+      "replace": "true"
+    },
+    {
+      "id": "ignore_revocation",
+      "name": "Skip principal revocation check",
+      "severity": "critical",
+      "targetTheorem": "revoked_principal_always_denied",
+      "description": "Ignores revoked status flag so offboarded tokens continue authenticating.",
+      "find": "&& eqb c.revoked 0",
+      "replace": "&& true"
+    },
+    {
+      "id": "escalate_delegation",
+      "name": "Delegate requested cap directly without granter clamp",
+      "severity": "high",
+      "targetTheorem": "delegation_never_escalates",
+      "description": "Returns cap directly instead of min granter cap, letting low-tier actors mint admin tokens.",
+      "find": "delegated_level granter cap = min granter cap",
+      "replace": "delegated_level granter cap = cap"
+    }
+  ],
+  "evaluator": {
+    "inputs": [
+      { "key": "actor_tenant", "label": "Actor tenant ID", "defaultValue": 401, "min": 1, "max": 9999, "step": 1 },
+      { "key": "res_tenant", "label": "Resource tenant ID", "defaultValue": 401, "min": 1, "max": 9999, "step": 1 },
+      { "key": "actor_level", "label": "Actor clearance level", "defaultValue": 4, "min": 0, "max": 5, "step": 1 },
+      { "key": "req_level", "label": "Required level", "defaultValue": 3, "min": 0, "max": 5, "step": 1 },
+      { "key": "revoked", "label": "Revoked flag (0=active, 1=revoked)", "defaultValue": 0, "min": 0, "max": 1, "step": 1 }
+    ],
+    "probeTemplate": "allow_access (record { actor_tenant = {{actor_tenant}}; res_tenant = {{res_tenant}}; actor_level = {{actor_level}}; req_level = {{req_level}}; revoked = {{revoked}} })",
+    "probeType": "Bool",
+    "supplyTemplate": "delegated_level {{actor_level}} {{req_level}}"
+  }
+}

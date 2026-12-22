@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌/◌
+from Rattle.tier_pricing.types use TIER1_BPS, TIER2_BPS, TIER3_BPS, TIER2_THRESHOLD, TIER3_THRESHOLD
+from native.Bool use ltb
+from std.Bool use cond
+
+abbrev pub tier_discount_bps : ℕ → ℕ
+tier_discount_bps qty =
+    cond (ltb qty TIER2_THRESHOLD)
+        TIER1_BPS
+        (cond (ltb qty TIER3_THRESHOLD) TIER2_BPS TIER3_BPS)
+
+abbrev pub compute_discount : ℕ → ℕ → ℕ
+compute_discount gross qty = (gross * tier_discount_bps qty) / 10000
+
+abbrev pub net_invoice : ℕ → ℕ → ℕ
+net_invoice gross qty = gross - compute_discount gross qty

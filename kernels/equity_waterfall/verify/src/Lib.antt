@@ -1,0 +1,57 @@
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+-- Tunable constants (kept in sync with src/lib.rt)
+abbrev pub CLIFF_MONTHS : ℕ
+CLIFF_MONTHS = 12
+
+abbrev pub VESTING_MONTHS : ℕ
+VESTING_MONTHS = 48
+
+abbrev pub vested_shares : ℕ → ℕ → ℕ
+vested_shares grant elapsed =
+    cond (ltb elapsed CLIFF_MONTHS)
+        0
+        (cond (leb VESTING_MONTHS elapsed) grant ((grant * elapsed) / VESTING_MONTHS))
+
+abbrev pub distribute_waterfall : ℕ → ℕ → ℕ × ℕ
+distribute_waterfall pool senior_pref =
+    (min pool senior_pref, pool - min pool senior_pref)
+
+-- Nothing vests before the cliff month
+pub cliff_enforces_zero_vesting :
+    (grant elapsed : ℕ) → elapsed < CLIFF_MONTHS → vested_shares grant elapsed ≡ 0
+cliff_enforces_zero_vesting grant elapsed h = grind
+
+-- Full grant vests at maturity
+pub full_vest_at_maturity :
+    (grant elapsed : ℕ)
+    → CLIFF_MONTHS ≤ VESTING_MONTHS
+    → VESTING_MONTHS ≤ elapsed
+    → vested_shares grant elapsed ≡ grant
+full_vest_at_maturity grant elapsed hc hm = grind
+
+-- Vested shares never exceed the grant
+pub vested_never_exceeds_grant :
+    (grant elapsed : ℕ) → vested_shares grant elapsed ≤ grant
+vested_never_exceeds_grant grant elapsed = grind
+
+-- Senior and junior payouts sum back to the exit pool
+pub waterfall_conserves_pool :
+    (pool senior_pref : ℕ)
+    → (distribute_waterfall pool senior_pref).0 + (distribute_waterfall pool senior_pref).1 ≡ pool
+waterfall_conserves_pool pool senior_pref = omega
+
+-- Senior payout never exceeds its preference
+pub senior_tranche_never_exceeds_pref :
+    (pool senior_pref : ℕ) → (distribute_waterfall pool senior_pref).0 ≤ senior_pref
+senior_tranche_never_exceeds_pref pool senior_pref = omega
+
+-- Senior preference is paid in full when the pool covers it
+pub senior_priority_satisfied :
+    (pool senior_pref : ℕ)
+    → senior_pref ≤ pool
+    → (distribute_waterfall pool senior_pref).0 ≡ senior_pref
+senior_priority_satisfied pool senior_pref h = omega

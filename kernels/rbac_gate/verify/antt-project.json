@@ -1,0 +1,8 @@
+{
+  "name": "rbac_gate",
+  "mounts": {
+    "std": "../../../toolchain/rattle-upstream/antt/lib",
+    "native": "../../../toolchain/rattle-upstream/antt/lib/native"
+  },
+  "native-extensions": ["nat"]
+}

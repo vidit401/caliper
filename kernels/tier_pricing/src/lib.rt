@@ -1,0 +1,51 @@
+#![targets("x86_64-linux")]
+
+//! Volume-tiered discount and commission kernel.
+//! Enforces monotonic tier brackets, a global discount ceiling,
+//! exact net + discount partitioning, and lossless commission splits.
+
+pub const TIER1_BPS: u64 = 500;
+pub const TIER2_BPS: u64 = 1200;
+pub const TIER3_BPS: u64 = 2200;
+pub const DISCOUNT_CAP_BPS: u64 = 2500;
+pub const TIER2_THRESHOLD: u64 = 50;
+pub const TIER3_THRESHOLD: u64 = 250;
+
+#[total]
+pub fn tier_discount_bps(qty: u64) -> u64
+    ensures within_cap { result ≤ types.DISCOUNT_CAP_BPS }
+{
+    if qty < TIER2_THRESHOLD {
+        TIER1_BPS
+    } else if qty < TIER3_THRESHOLD {
+        TIER2_BPS
+    } else {
+        TIER3_BPS
+    }
+}
+
+#[total]
+pub fn compute_discount(gross_cents: u64, qty: u64) -> u64
+    ensures bounded { result ≤ gross_cents }
+{
+    let bps = tier_discount_bps(qty);
+    (gross_cents * bps) / 10000
+}
+
+#[total]
+pub fn net_invoice(gross_cents: u64, qty: u64) -> u64
+    ensures bounded { result ≤ gross_cents }
+    ensures partition { result + specs.compute_discount gross_cents qty ≡ gross_cents }
+{
+    gross_cents - compute_discount(gross_cents, qty)
+}
+
+#[total]
+pub fn split_commission(net_cents: u64, rep_bps: u64) -> (u64, u64)
+    requires valid_rep_bps { rep_bps ≤ 10000 }
+    ensures conserved { result.0 + result.1 ≡ net_cents }
+{
+    let rep_share = (net_cents * rep_bps) / 10000;
+    let house_share = net_cents - rep_share;
+    (rep_share, house_share)
+}

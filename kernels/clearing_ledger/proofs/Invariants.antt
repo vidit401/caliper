@@ -1,0 +1,4 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+-- No loops in this crate, so no loop invariants or measures are needed.

@@ -1,0 +1,77 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+-- Tunable constants (kept in sync with src/lib.rt)
+abbrev pub MAX_FEE_BPS : ℕ
+MAX_FEE_BPS = 25
+
+abbrev pub MIN_RESERVE_CENTS : ℕ
+MIN_RESERVE_CENTS = 1000
+
+pub record ClearingState : Type 0 where
+  pub src_bal : ℕ
+  pub dst_bal : ℕ
+  pub fee_pool : ℕ
+
+abbrev pub total_supply : ClearingState → ℕ
+total_supply s = s.src_bal + s.dst_bal + s.fee_pool
+
+abbrev pub compute_fee : ℕ → ℕ → ℕ
+compute_fee amount fee_bps = (amount * fee_bps) / 10000
+
+abbrev pub settle_transfer : ClearingState → ℕ → ℕ → ClearingState
+settle_transfer s amount fee_bps =
+    cond (ltb s.src_bal (amount + MIN_RESERVE_CENTS))
+        s
+        (record {
+            src_bal = s.src_bal - amount;
+            dst_bal = s.dst_bal + (amount - compute_fee amount fee_bps);
+            fee_pool = s.fee_pool + compute_fee amount fee_bps;
+        })
+
+abbrev pub split_escrow : ℕ → ℕ → ℕ × ℕ
+split_escrow principal primary_bps =
+    ((principal * primary_bps) / 10000, principal - (principal * primary_bps) / 10000)
+
+-- Fee stays at or below the transfer amount
+pub fee_never_exceeds_amount :
+    (amount fee_bps : ℕ) → fee_bps ≤ MAX_FEE_BPS → compute_fee amount fee_bps ≤ amount
+fee_never_exceeds_amount amount fee_bps h = grind
+
+-- Fee respects MAX_FEE_BPS ceiling
+pub fee_respects_ceiling :
+    (amount fee_bps : ℕ)
+    → fee_bps ≤ MAX_FEE_BPS
+    → compute_fee amount fee_bps * 10000 ≤ amount * MAX_FEE_BPS
+fee_respects_ceiling amount fee_bps h = grind
+
+-- Total supply is unchanged whether the transfer clears or rolls back
+pub clearing_conservation :
+    (s : ClearingState) (amount fee_bps : ℕ)
+    → fee_bps ≤ MAX_FEE_BPS
+    → total_supply (settle_transfer s amount fee_bps) ≡ total_supply s
+clearing_conservation s amount fee_bps h =
+    grind (fee_never_exceeds_amount amount fee_bps h)
+
+-- Underfunded source accounts leave state untouched
+pub insufficient_funds_preserves_state :
+    (s : ClearingState) (amount fee_bps : ℕ)
+    → s.src_bal < amount + MIN_RESERVE_CENTS
+    → settle_transfer s amount fee_bps ≡ s
+insufficient_funds_preserves_state s amount fee_bps h = grind
+
+-- Moving 0 cents is a no-op
+pub zero_transfer_idempotent :
+    (s : ClearingState) (fee_bps : ℕ)
+    → fee_bps ≤ MAX_FEE_BPS
+    → settle_transfer s 0 fee_bps ≡ s
+zero_transfer_idempotent s fee_bps h = grind
+
+-- Escrow split adds back up to the exact principal
+pub escrow_split_exact_conservation :
+    (principal primary_bps : ℕ)
+    → primary_bps ≤ 10000
+    → (split_escrow principal primary_bps).0 + (split_escrow principal primary_bps).1 ≡ principal
+escrow_split_exact_conservation principal primary_bps h = ?goal_probe

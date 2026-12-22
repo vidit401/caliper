@@ -1,0 +1,15 @@
+# x86-64 Linux Bazel verification & build container for Rattle crate: clearing_ledger
+FROM --platform=linux/amd64 ubuntu:24.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl gcc g++ git ca-certificates coreutils bash \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /usr/local/bin/bazel \
+    && chmod +x /usr/local/bin/bazel
+
+WORKDIR /workspace/clearing_ledger
+COPY . .
+
+# Mount upstream rattle at /rattle and run full machine-code verification:
+# docker run --platform=linux/amd64 -v /path/to/rattle:/rattle caliper-clearing-ledger
+CMD ["bazel", "build", "--override_module=rattle=/rattle/rattle", "//:clearing_ledger"]

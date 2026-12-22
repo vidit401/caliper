@@ -1,0 +1,14 @@
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌-◌, ◌/◌
+from Rattle.equity_waterfall.types use CLIFF_MONTHS, VESTING_MONTHS
+from native.Bool use leb, ltb
+from std.Bool use cond
+
+abbrev pub vested_shares : ℕ → ℕ → ℕ
+vested_shares grant elapsed =
+    cond (ltb elapsed CLIFF_MONTHS)
+        0
+        (cond (leb VESTING_MONTHS elapsed) grant ((grant * elapsed) / VESTING_MONTHS))
+
+abbrev pub distribute_waterfall : ℕ → ℕ → ℕ × ℕ
+distribute_waterfall pool senior_pref =
+    (min pool senior_pref, pool - min pool senior_pref)

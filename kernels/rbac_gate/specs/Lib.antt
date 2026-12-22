@@ -1,0 +1,14 @@
+from Prim.Native.Nat use min, ℕ
+from Rattle.rbac_gate.types use AccessContext, MIN_CLEARANCE
+from native.Bool use eqb, leb
+from std.Bool use Bool, ◌&&◌
+
+abbrev pub allow_access : AccessContext → Bool
+allow_access c =
+    eqb c.actor_tenant c.res_tenant
+        && eqb c.revoked 0
+        && leb c.req_level c.actor_level
+        && leb MIN_CLEARANCE c.actor_level
+
+abbrev pub delegated_level : ℕ → ℕ → ℕ
+delegated_level granter cap = min granter cap

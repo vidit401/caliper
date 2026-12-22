@@ -1,0 +1,62 @@
+#![targets("x86_64-linux")]
+
+//! Double-entry settlement kernel.
+//! Keeps total supply constant, caps clearing fees, enforces a reserve floor,
+//! and rolls back atomically when source funds are short.
+pub const MAX_FEE_BPS: u64 = 25;
+pub const MIN_RESERVE_CENTS: u64 = 1000;
+
+#[derive(Copy, Clone, Drop)]
+pub struct ClearingState {
+    pub src_bal: u64,
+    pub dst_bal: u64,
+    pub fee_pool: u64,
+}
+
+#[total]
+pub fn compute_fee(amount: u64, fee_bps: u64) -> u64
+    requires max_bps { fee_bps ≤ types.MAX_FEE_BPS }
+    ensures fee_bounded { result ≤ amount }
+    ensures fee_ceiling { result * 10000 ≤ amount * types.MAX_FEE_BPS }
+{
+    (amount * fee_bps) / 10000
+}
+
+#[total]
+pub fn settle_transfer(
+    state: ClearingState,
+    amount: u64,
+    fee_bps: u64,
+) -> ClearingState
+    requires valid_bps { fee_bps ≤ types.MAX_FEE_BPS }
+    ensures conservation {
+        specs.total_supply result ≡ specs.total_supply state
+    }
+    ensures overdraft_guard {
+        state.src_bal < amount + types.MIN_RESERVE_CENTS → result ≡ state
+    }
+    ensures zero_idempotent {
+        amount ≡ 0 → result ≡ state
+    }
+{
+    if state.src_bal < amount + MIN_RESERVE_CENTS {
+        return state;
+    }
+    let fee = compute_fee(amount, fee_bps);
+    let net = amount - fee;
+    ClearingState {
+        src_bal: state.src_bal - amount,
+        dst_bal: state.dst_bal + net,
+        fee_pool: state.fee_pool + fee,
+    }
+}
+
+#[total]
+pub fn split_escrow(principal: u64, primary_bps: u64) -> (u64, u64)
+    requires valid_split { primary_bps ≤ 10000 }
+    ensures exact_partition { result.0 + result.1 ≡ principal }
+{
+    let primary = (principal * primary_bps) / 10000;
+    let remainder = principal - primary;
+    (primary, remainder)
+}

@@ -1,0 +1,154 @@
+{
+  "id": "rate_limiter",
+  "name": "Rate Limiter",
+  "domain": "API Quota & Infrastructure",
+  "crateName": "rate_limiter",
+  "target": "x86_64-linux",
+  "summary": "Token-bucket burst admission controller proving capacity caps, exact debits, rejection state preservation, and lossless telemetry accounting.",
+  "clauses": [
+    {
+      "id": "capped",
+      "fnName": "refill_bucket",
+      "kind": "ensures",
+      "rtLineStart": 17,
+      "rtLineEnd": 30,
+      "clauseText": "ensures capped { result.tokens ≤ BUCKET_CAPACITY }",
+      "theorem": "refill_capped_at_capacity",
+      "anttLineStart": 31,
+      "anttLineEnd": 34,
+      "tactic": "omega",
+      "unfolds": ["refill_bucket", "BUCKET_CAPACITY"]
+    },
+    {
+      "id": "counters_stable",
+      "fnName": "refill_bucket",
+      "kind": "ensures",
+      "rtLineStart": 17,
+      "rtLineEnd": 30,
+      "clauseText": "ensures counters_stable { result.admitted ≡ state.admitted × result.rejected ≡ state.rejected }",
+      "theorem": "refill_preserves_counters",
+      "anttLineStart": 36,
+      "anttLineEnd": 41,
+      "tactic": "refl",
+      "unfolds": ["refill_bucket"]
+    },
+    {
+      "id": "stays_capped",
+      "fnName": "admit_request",
+      "kind": "ensures",
+      "rtLineStart": 32,
+      "rtLineEnd": 55,
+      "clauseText": "ensures stays_capped { result.tokens ≤ BUCKET_CAPACITY }",
+      "theorem": "admit_respects_capacity",
+      "anttLineStart": 43,
+      "anttLineEnd": 48,
+      "tactic": "grind",
+      "unfolds": ["admit_request", "BUCKET_CAPACITY"]
+    },
+    {
+      "id": "exact_debit",
+      "fnName": "admit_request",
+      "kind": "ensures",
+      "rtLineStart": 32,
+      "rtLineEnd": 55,
+      "clauseText": "ensures exact_debit { cost ≤ state.tokens → result.tokens + cost ≡ state.tokens }",
+      "theorem": "admit_debits_exact_cost",
+      "anttLineStart": 50,
+      "anttLineEnd": 55,
+      "tactic": "grind",
+      "unfolds": ["admit_request"]
+    },
+    {
+      "id": "reject_safe",
+      "fnName": "admit_request",
+      "kind": "ensures",
+      "rtLineStart": 32,
+      "rtLineEnd": 55,
+      "clauseText": "ensures reject_safe { state.tokens < cost → result.tokens ≡ state.tokens }",
+      "theorem": "rejected_preserves_tokens",
+      "anttLineStart": 57,
+      "anttLineEnd": 62,
+      "tactic": "grind",
+      "unfolds": ["admit_request"]
+    },
+    {
+      "id": "accounting",
+      "fnName": "admit_request",
+      "kind": "ensures",
+      "rtLineStart": 32,
+      "rtLineEnd": 55,
+      "clauseText": "ensures accounting { result.admitted + result.rejected ≡ state.admitted + state.rejected + 1 }",
+      "theorem": "request_accounting_monotonic",
+      "anttLineStart": 64,
+      "anttLineEnd": 69,
+      "tactic": "grind",
+      "unfolds": ["admit_request"]
+    }
+  ],
+  "parameters": [
+    {
+      "key": "BUCKET_CAPACITY",
+      "label": "Bucket token capacity",
+      "unit": "tokens",
+      "defaultValue": 1000,
+      "min": 100,
+      "max": 100000,
+      "safeMax": 100000,
+      "step": 100,
+      "rtPattern": "pub const BUCKET_CAPACITY: u64 = {{VALUE}};",
+      "anttPattern": "BUCKET_CAPACITY = {{VALUE}}"
+    },
+    {
+      "key": "MAX_BURST_COST",
+      "label": "Max burst request cost",
+      "unit": "tokens",
+      "defaultValue": 250,
+      "min": 1,
+      "max": 2000,
+      "safeMax": 1000,
+      "step": 25,
+      "rtPattern": "pub const MAX_BURST_COST: u64 = {{VALUE}};",
+      "anttPattern": "MAX_BURST_COST = {{VALUE}}"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "uncapped_refill",
+      "name": "Remove min() clamp on bucket refill",
+      "severity": "critical",
+      "targetTheorem": "refill_capped_at_capacity",
+      "description": "Adds delta directly without clamping at BUCKET_CAPACITY, allowing unbounded burst accumulation.",
+      "find": "tokens = min (s.tokens + delta) BUCKET_CAPACITY;",
+      "replace": "tokens = s.tokens + delta;"
+    },
+    {
+      "id": "drain_on_reject",
+      "name": "Drain tokens to zero on rejected request",
+      "severity": "high",
+      "targetTheorem": "rejected_preserves_tokens",
+      "description": "Zeroes the bucket on a rejected request instead of preserving existing quota.",
+      "find": "(record { tokens = s.tokens; admitted = s.admitted; rejected = s.rejected + 1 })",
+      "replace": "(record { tokens = 0; admitted = s.admitted; rejected = s.rejected + 1 })"
+    },
+    {
+      "id": "double_count_admitted",
+      "name": "Increment both admitted and rejected counters",
+      "severity": "medium",
+      "targetTheorem": "request_accounting_monotonic",
+      "description": "Increments rejected alongside admitted on accepted requests, skewing SLA billing counts.",
+      "find": "(record { tokens = s.tokens - cost; admitted = s.admitted + 1; rejected = s.rejected })",
+      "replace": "(record { tokens = s.tokens - cost; admitted = s.admitted + 1; rejected = s.rejected + 1 })"
+    }
+  ],
+  "evaluator": {
+    "inputs": [
+      { "key": "tokens", "label": "Current tokens", "defaultValue": 640, "min": 0, "max": 1000, "step": 20 },
+      { "key": "admitted", "label": "Admitted count", "defaultValue": 412, "min": 0, "max": 100000, "step": 10 },
+      { "key": "rejected", "label": "Rejected count", "defaultValue": 9, "min": 0, "max": 100000, "step": 1 },
+      { "key": "cost", "label": "Incoming request cost", "defaultValue": 180, "min": 0, "max": 1200, "step": 10 }
+    ],
+    "probeTemplate": "admit_request (record { tokens = {{tokens}}; admitted = {{admitted}}; rejected = {{rejected}} }) {{cost}}",
+    "probeType": "BucketState",
+    "supplyTemplate": "(admit_request (record { tokens = {{tokens}}; admitted = {{admitted}}; rejected = {{rejected}} }) {{cost}}).tokens"
+  }
+}

@@ -1,0 +1,13 @@
+# x86-64 Linux Bazel verification & build container for Rattle crate: tier_pricing
+FROM --platform=linux/amd64 ubuntu:24.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl gcc g++ git ca-certificates coreutils bash \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /usr/local/bin/bazel \
+    && chmod +x /usr/local/bin/bazel
+
+WORKDIR /workspace/tier_pricing
+COPY . .
+
+CMD ["bazel", "build", "--override_module=rattle=/rattle/rattle", "//:tier_pricing"]

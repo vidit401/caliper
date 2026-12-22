@@ -1,0 +1,24 @@
+# Local AnTT checkout & build artifacts (fetched by scripts/setup-antt.sh)
+toolchain/
+
+# Local runtime audit history
+data/
+
+# Next.js / Node
+web/node_modules/
+web/.next/
+web/out/
+web/tsconfig.tsbuildinfo
+web/.env*.local
+
+# AnTT caches & archive outputs
+.antt-cache/
+*.oantt
+*.iantt
+*.tar.gz
+
+# OS & editor junk
+.DS_Store
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate-kernels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate crate manifests and files
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys
+          required = [
+              "BUILD.bazel",
+              "MODULE.bazel",
+              "Dockerfile.x86_64",
+              "src/lib.rt",
+              "specs/Lib.antt",
+              "proofs/Invariants.antt",
+              "proofs/Lib.antt",
+              "verify/antt-project.json",
+              "verify/src/Lib.antt",
+              "meta.json",
+          ]
+          crates = sorted(glob.glob("kernels/*/meta.json"))
+          assert crates, "No crates found under kernels/"
+          for meta_path in crates:
+              d = os.path.dirname(meta_path)
+              for rel in required:
+                  assert os.path.exists(os.path.join(d, rel)), f"Missing {d}/{rel}"
+              meta = json.load(open(meta_path))
+              antt = open(os.path.join(d, "verify/src/Lib.antt")).read()
+              for m in meta["mutations"]:
+                  assert m["find"] in antt, f"{d}: mutation {m['id']} snippet not found"
+          print(f"Validated {len(crates)} Rattle crates.")
+          PY
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm build

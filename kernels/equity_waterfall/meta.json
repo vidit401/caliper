@@ -1,0 +1,154 @@
+{
+  "id": "equity_waterfall",
+  "name": "Equity Waterfall",
+  "domain": "Cap Table & Treasury",
+  "crateName": "equity_waterfall",
+  "target": "x86_64-linux",
+  "summary": "Cliff vesting schedule and liquidation waterfall distributor proving pre-cliff zeroing, grant caps, exact exit-pool conservation, and senior preference priority.",
+  "clauses": [
+    {
+      "id": "cliff_zero",
+      "fnName": "vested_shares",
+      "kind": "ensures",
+      "rtLineStart": 10,
+      "rtLineEnd": 23,
+      "clauseText": "ensures cliff_zero { elapsed_months < CLIFF_MONTHS → result ≡ 0 }",
+      "theorem": "cliff_enforces_zero_vesting",
+      "anttLineStart": 25,
+      "anttLineEnd": 27,
+      "tactic": "grind",
+      "unfolds": ["vested_shares", "CLIFF_MONTHS"]
+    },
+    {
+      "id": "full_maturity",
+      "fnName": "vested_shares",
+      "kind": "ensures",
+      "rtLineStart": 10,
+      "rtLineEnd": 23,
+      "clauseText": "ensures full_maturity { VESTING_MONTHS ≤ elapsed_months → result ≡ grant }",
+      "theorem": "full_vest_at_maturity",
+      "anttLineStart": 30,
+      "anttLineEnd": 35,
+      "tactic": "grind",
+      "unfolds": ["vested_shares", "VESTING_MONTHS", "CLIFF_MONTHS"]
+    },
+    {
+      "id": "grant_cap",
+      "fnName": "vested_shares",
+      "kind": "ensures",
+      "rtLineStart": 10,
+      "rtLineEnd": 23,
+      "clauseText": "ensures grant_cap { result ≤ grant }",
+      "theorem": "vested_never_exceeds_grant",
+      "anttLineStart": 38,
+      "anttLineEnd": 41,
+      "tactic": "grind",
+      "unfolds": ["vested_shares", "VESTING_MONTHS"]
+    },
+    {
+      "id": "conservation",
+      "fnName": "distribute_waterfall",
+      "kind": "ensures",
+      "rtLineStart": 25,
+      "rtLineEnd": 34,
+      "clauseText": "ensures conservation { result.0 + result.1 ≡ pool }",
+      "theorem": "waterfall_conserves_pool",
+      "anttLineStart": 44,
+      "anttLineEnd": 47,
+      "tactic": "omega",
+      "unfolds": ["distribute_waterfall"]
+    },
+    {
+      "id": "senior_capped",
+      "fnName": "distribute_waterfall",
+      "kind": "ensures",
+      "rtLineStart": 25,
+      "rtLineEnd": 34,
+      "clauseText": "ensures senior_capped { result.0 ≤ senior_pref }",
+      "theorem": "senior_tranche_never_exceeds_pref",
+      "anttLineStart": 50,
+      "anttLineEnd": 52,
+      "tactic": "omega",
+      "unfolds": ["distribute_waterfall"]
+    },
+    {
+      "id": "senior_priority",
+      "fnName": "distribute_waterfall",
+      "kind": "ensures",
+      "rtLineStart": 25,
+      "rtLineEnd": 34,
+      "clauseText": "ensures senior_priority { senior_pref ≤ pool → result.0 ≡ senior_pref }",
+      "theorem": "senior_priority_satisfied",
+      "anttLineStart": 55,
+      "anttLineEnd": 59,
+      "tactic": "omega",
+      "unfolds": ["distribute_waterfall"]
+    }
+  ],
+  "parameters": [
+    {
+      "key": "CLIFF_MONTHS",
+      "label": "Cliff period",
+      "unit": "months",
+      "defaultValue": 12,
+      "min": 0,
+      "max": 60,
+      "safeMax": 48,
+      "step": 3,
+      "rtPattern": "pub const CLIFF_MONTHS: u64 = {{VALUE}};",
+      "anttPattern": "CLIFF_MONTHS = {{VALUE}}"
+    },
+    {
+      "key": "VESTING_MONTHS",
+      "label": "Full maturity period",
+      "unit": "months",
+      "defaultValue": 48,
+      "min": 12,
+      "max": 96,
+      "safeMax": 96,
+      "step": 6,
+      "rtPattern": "pub const VESTING_MONTHS: u64 = {{VALUE}};",
+      "anttPattern": "VESTING_MONTHS = {{VALUE}}"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "bypass_cliff",
+      "name": "Vest 100 shares during pre-cliff window",
+      "severity": "critical",
+      "targetTheorem": "cliff_enforces_zero_vesting",
+      "description": "Awards 100 shares before the cliff month expires, violating board grant agreements.",
+      "find": "cond (ltb elapsed CLIFF_MONTHS)\n        0",
+      "replace": "cond (ltb elapsed CLIFF_MONTHS)\n        100"
+    },
+    {
+      "id": "overpay_senior_pref",
+      "name": "Pay full senior_pref even when exit pool is smaller",
+      "severity": "critical",
+      "targetTheorem": "waterfall_conserves_pool",
+      "description": "Distributes senior_pref directly without clamping to available pool liquidity.",
+      "find": "(min pool senior_pref, pool - min pool senior_pref)",
+      "replace": "(senior_pref, pool - min pool senior_pref)"
+    },
+    {
+      "id": "over_vest_bonus",
+      "name": "Add unapproved 500-share bonus at maturity",
+      "severity": "high",
+      "targetTheorem": "vested_never_exceeds_grant",
+      "description": "Adds 500 extra shares on maturity, silently diluting the cap table beyond authorized grant.",
+      "find": "(cond (leb VESTING_MONTHS elapsed) grant",
+      "replace": "(cond (leb VESTING_MONTHS elapsed) (grant + 500)"
+    }
+  ],
+  "evaluator": {
+    "inputs": [
+      { "key": "grant", "label": "Total option grant (shares)", "defaultValue": 120000, "min": 0, "max": 10000000, "step": 1000 },
+      { "key": "elapsed", "label": "Elapsed tenure (months)", "defaultValue": 30, "min": 0, "max": 72, "step": 1 },
+      { "key": "pool", "label": "Exit liquidity pool ($k)", "defaultValue": 18500, "min": 0, "max": 1000000, "step": 500 },
+      { "key": "senior_pref", "label": "Senior preference ($k)", "defaultValue": 12000, "min": 0, "max": 1000000, "step": 500 }
+    ],
+    "probeTemplate": "vested_shares {{grant}} {{elapsed}}",
+    "probeType": "ℕ",
+    "supplyTemplate": "(distribute_waterfall {{pool}} {{senior_pref}}).0"
+  }
+}

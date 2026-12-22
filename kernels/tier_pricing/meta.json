@@ -1,0 +1,177 @@
+{
+  "id": "tier_pricing",
+  "name": "Tier Pricing",
+  "domain": "Commercial Billing",
+  "crateName": "tier_pricing",
+  "target": "x86_64-linux",
+  "summary": "Enterprise volume-tiered discount and commission kernel proving monotonic tiers, global discount caps, exact invoice partitions, and lossless rep splits.",
+  "clauses": [
+    {
+      "id": "within_cap",
+      "fnName": "tier_discount_bps",
+      "kind": "ensures",
+      "rtLineStart": 14,
+      "rtLineEnd": 25,
+      "clauseText": "ensures within_cap { result ≤ DISCOUNT_CAP_BPS }",
+      "theorem": "tier_bps_within_cap",
+      "anttLineStart": 41,
+      "anttLineEnd": 42,
+      "tactic": "grind",
+      "unfolds": ["tier_discount_bps", "DISCOUNT_CAP_BPS"]
+    },
+    {
+      "id": "monotonic_tiers",
+      "fnName": "tier_discount_bps",
+      "kind": "ensures",
+      "rtLineStart": 14,
+      "rtLineEnd": 25,
+      "clauseText": "q1 ≤ q2 → tier_discount_bps q1 ≤ tier_discount_bps q2",
+      "theorem": "tier_bps_monotonic",
+      "anttLineStart": 45,
+      "anttLineEnd": 46,
+      "tactic": "grind",
+      "unfolds": ["tier_discount_bps", "TIER2_THRESHOLD", "TIER3_THRESHOLD"]
+    },
+    {
+      "id": "discount_bounded",
+      "fnName": "compute_discount",
+      "kind": "ensures",
+      "rtLineStart": 27,
+      "rtLineEnd": 33,
+      "clauseText": "ensures bounded { result ≤ gross_cents }",
+      "theorem": "discount_never_exceeds_gross",
+      "anttLineStart": 49,
+      "anttLineEnd": 50,
+      "tactic": "grind",
+      "unfolds": ["compute_discount", "tier_discount_bps"]
+    },
+    {
+      "id": "net_bounded",
+      "fnName": "net_invoice",
+      "kind": "ensures",
+      "rtLineStart": 35,
+      "rtLineEnd": 41,
+      "clauseText": "ensures bounded { result ≤ gross_cents }",
+      "theorem": "net_invoice_bounded",
+      "anttLineStart": 53,
+      "anttLineEnd": 54,
+      "tactic": "grind",
+      "unfolds": ["net_invoice", "compute_discount"]
+    },
+    {
+      "id": "invoice_partition",
+      "fnName": "net_invoice",
+      "kind": "ensures",
+      "rtLineStart": 35,
+      "rtLineEnd": 41,
+      "clauseText": "ensures partition { result + compute_discount gross_cents qty ≡ gross_cents }",
+      "theorem": "invoice_partition_exact",
+      "anttLineStart": 57,
+      "anttLineEnd": 59,
+      "tactic": "grind",
+      "unfolds": ["net_invoice", "compute_discount"]
+    },
+    {
+      "id": "commission_conserved",
+      "fnName": "split_commission",
+      "kind": "ensures",
+      "rtLineStart": 43,
+      "rtLineEnd": 51,
+      "clauseText": "ensures conserved { result.0 + result.1 ≡ net_cents }",
+      "theorem": "commission_split_conserved",
+      "anttLineStart": 62,
+      "anttLineEnd": 66,
+      "tactic": "grind",
+      "unfolds": ["split_commission"]
+    }
+  ],
+  "parameters": [
+    {
+      "key": "TIER1_BPS",
+      "label": "Tier 1 discount (bps)",
+      "unit": "bps",
+      "defaultValue": 500,
+      "min": 0,
+      "max": 3000,
+      "safeMax": 1200,
+      "step": 50,
+      "rtPattern": "pub const TIER1_BPS: u64 = {{VALUE}};",
+      "anttPattern": "TIER1_BPS = {{VALUE}}"
+    },
+    {
+      "key": "TIER2_BPS",
+      "label": "Tier 2 discount (bps)",
+      "unit": "bps",
+      "defaultValue": 1200,
+      "min": 0,
+      "max": 3000,
+      "safeMax": 2200,
+      "step": 50,
+      "rtPattern": "pub const TIER2_BPS: u64 = {{VALUE}};",
+      "anttPattern": "TIER2_BPS = {{VALUE}}"
+    },
+    {
+      "key": "TIER3_BPS",
+      "label": "Tier 3 discount (bps)",
+      "unit": "bps",
+      "defaultValue": 2200,
+      "min": 0,
+      "max": 4000,
+      "safeMax": 2500,
+      "step": 50,
+      "rtPattern": "pub const TIER3_BPS: u64 = {{VALUE}};",
+      "anttPattern": "TIER3_BPS = {{VALUE}}"
+    },
+    {
+      "key": "DISCOUNT_CAP_BPS",
+      "label": "Global discount ceiling (bps)",
+      "unit": "bps",
+      "defaultValue": 2500,
+      "min": 500,
+      "max": 10000,
+      "safeMax": 10000,
+      "step": 100,
+      "rtPattern": "pub const DISCOUNT_CAP_BPS: u64 = {{VALUE}};",
+      "anttPattern": "DISCOUNT_CAP_BPS = {{VALUE}}"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "breach_discount_cap",
+      "name": "Set Enterprise Tier 3 to 3000 bps (exceeds 2500 cap)",
+      "severity": "critical",
+      "targetTheorem": "tier_bps_within_cap",
+      "description": "Raises TIER3_BPS above the CFO-approved DISCOUNT_CAP_BPS ceiling.",
+      "find": "TIER3_BPS = 2200",
+      "replace": "TIER3_BPS = 3000"
+    },
+    {
+      "id": "invert_volume_monotonicity",
+      "name": "Invert Tier 2 and Tier 3 rates (punishes high volume)",
+      "severity": "high",
+      "targetTheorem": "tier_bps_monotonic",
+      "description": "Sets Tier 2 higher than Tier 3 so ordering more units drops the customer's discount.",
+      "find": "TIER2_BPS = 1200",
+      "replace": "TIER2_BPS = 2400"
+    },
+    {
+      "id": "corrupt_commission_split",
+      "name": "Deduct fixed 100-cent surcharge from house share",
+      "severity": "critical",
+      "targetTheorem": "commission_split_conserved",
+      "description": "Subtracts an unallocated 100 cents from house_share, breaking exact revenue conservation.",
+      "find": "net - (net * rep_bps) / 10000)",
+      "replace": "net - (net * rep_bps) / 10000 - 100)"
+    }
+  ],
+  "evaluator": {
+    "inputs": [
+      { "key": "gross", "label": "Gross invoice (cents)", "defaultValue": 480000, "min": 0, "max": 50000000, "step": 5000 },
+      { "key": "qty", "label": "Seat quantity", "defaultValue": 120, "min": 1, "max": 5000, "step": 10 },
+      { "key": "rep_bps", "label": "Rep commission (bps)", "defaultValue": 800, "min": 0, "max": 10000, "step": 50 }
+    ],
+    "probeTemplate": "net_invoice {{gross}} {{qty}}",
+    "probeType": "ℕ",
+    "supplyTemplate": "compute_discount {{gross}} {{qty}}"
+  }
+}

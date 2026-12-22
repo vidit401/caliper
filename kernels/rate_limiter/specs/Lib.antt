@@ -1,0 +1,17 @@
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌
+from Rattle.rate_limiter.types use BUCKET_CAPACITY, BucketState
+from native.Bool use ltb
+from std.Bool use cond
+
+abbrev pub refill_bucket : BucketState → ℕ → BucketState
+refill_bucket s delta = record {
+    tokens = min (s.tokens + delta) BUCKET_CAPACITY;
+    admitted = s.admitted;
+    rejected = s.rejected;
+}
+
+abbrev pub admit_request : BucketState → ℕ → BucketState
+admit_request s cost =
+    cond (ltb s.tokens cost)
+        (record { tokens = s.tokens; admitted = s.admitted; rejected = s.rejected + 1 })
+        (record { tokens = s.tokens - cost; admitted = s.admitted + 1; rejected = s.rejected })

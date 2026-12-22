@@ -1,0 +1,56 @@
+#![targets("x86_64-linux")]
+
+//! Token-bucket admission controller.
+//! Caps refills at BUCKET_CAPACITY, debits exact request costs,
+//! leaves tokens intact on rejection, and tracks every decision.
+
+pub const BUCKET_CAPACITY: u64 = 1000;
+pub const MAX_BURST_COST: u64 = 250;
+
+#[derive(Copy, Clone, Drop)]
+pub struct BucketState {
+    pub tokens: u64,
+    pub admitted: u64,
+    pub rejected: u64,
+}
+
+#[total]
+pub fn refill_bucket(state: BucketState, delta: u64) -> BucketState
+    ensures capped { result.tokens ≤ types.BUCKET_CAPACITY }
+    ensures counters_stable {
+        (result.admitted ≡ state.admitted) × (result.rejected ≡ state.rejected)
+    }
+{
+    let sum = state.tokens + delta;
+    let next_tokens = if sum < BUCKET_CAPACITY { sum } else { BUCKET_CAPACITY };
+    BucketState {
+        tokens: next_tokens,
+        admitted: state.admitted,
+        rejected: state.rejected,
+    }
+}
+
+#[total]
+pub fn admit_request(state: BucketState, cost: u64) -> BucketState
+    requires valid_bucket { state.tokens ≤ types.BUCKET_CAPACITY }
+    ensures stays_capped { result.tokens ≤ types.BUCKET_CAPACITY }
+    ensures exact_debit { cost ≤ state.tokens → result.tokens + cost ≡ state.tokens }
+    ensures reject_safe { state.tokens < cost → result.tokens ≡ state.tokens }
+    ensures accounting {
+        result.admitted + result.rejected ≡ state.admitted + state.rejected + 1
+    }
+{
+    if state.tokens < cost {
+        BucketState {
+            tokens: state.tokens,
+            admitted: state.admitted,
+            rejected: state.rejected + 1,
+        }
+    } else {
+        BucketState {
+            tokens: state.tokens - cost,
+            admitted: state.admitted + 1,
+            rejected: state.rejected,
+        }
+    }
+}

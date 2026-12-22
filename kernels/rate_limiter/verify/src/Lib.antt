@@ -1,0 +1,69 @@
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.Path use refl, ◌≡◌
+
+-- Tunable constants (kept in sync with src/lib.rt)
+abbrev pub BUCKET_CAPACITY : ℕ
+BUCKET_CAPACITY = 1000
+
+abbrev pub MAX_BURST_COST : ℕ
+MAX_BURST_COST = 250
+
+pub record BucketState : Type 0 where
+  pub tokens : ℕ
+  pub admitted : ℕ
+  pub rejected : ℕ
+
+abbrev pub refill_bucket : BucketState → ℕ → BucketState
+refill_bucket s delta = record {
+    tokens = min (s.tokens + delta) BUCKET_CAPACITY;
+    admitted = s.admitted;
+    rejected = s.rejected;
+}
+
+abbrev pub admit_request : BucketState → ℕ → BucketState
+admit_request s cost =
+    cond (ltb s.tokens cost)
+        (record { tokens = s.tokens; admitted = s.admitted; rejected = s.rejected + 1 })
+        (record { tokens = s.tokens - cost; admitted = s.admitted + 1; rejected = s.rejected })
+
+-- Refills never push tokens past BUCKET_CAPACITY
+pub refill_capped_at_capacity :
+    (s : BucketState) (delta : ℕ) → (refill_bucket s delta).tokens ≤ BUCKET_CAPACITY
+refill_capped_at_capacity s delta = omega
+
+-- Refills never alter admitted/rejected counters
+pub refill_preserves_counters :
+    (s : BucketState) (delta : ℕ)
+    → ((refill_bucket s delta).admitted ≡ s.admitted)
+        × ((refill_bucket s delta).rejected ≡ s.rejected)
+refill_preserves_counters s delta = (refl, refl)
+
+-- Admitting a request keeps tokens within capacity
+pub admit_respects_capacity :
+    (s : BucketState) (cost : ℕ)
+    → s.tokens ≤ BUCKET_CAPACITY
+    → (admit_request s cost).tokens ≤ BUCKET_CAPACITY
+admit_respects_capacity s cost h = grind
+
+-- Accepted requests deduct the exact cost
+pub admit_debits_exact_cost :
+    (s : BucketState) (cost : ℕ)
+    → cost ≤ s.tokens
+    → (admit_request s cost).tokens + cost ≡ s.tokens
+admit_debits_exact_cost s cost h = grind
+
+-- Rejected requests leave remaining tokens alone
+pub rejected_preserves_tokens :
+    (s : BucketState) (cost : ℕ)
+    → s.tokens < cost
+    → (admit_request s cost).tokens ≡ s.tokens
+rejected_preserves_tokens s cost h = grind
+
+-- Every call increments admitted + rejected by 1
+pub request_accounting_monotonic :
+    (s : BucketState) (cost : ℕ)
+    → (admit_request s cost).admitted + (admit_request s cost).rejected
+        ≡ s.admitted + s.rejected + 1
+request_accounting_monotonic s cost = grind

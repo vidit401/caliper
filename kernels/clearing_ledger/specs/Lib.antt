@@ -1,0 +1,20 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.clearing_ledger.types use ClearingState, MAX_FEE_BPS, MIN_RESERVE_CENTS
+from native.Bool use ltb
+from std.Bool use cond
+
+abbrev pub total_supply : ClearingState → ℕ
+total_supply s = s.src_bal + s.dst_bal + s.fee_pool
+
+abbrev pub compute_fee_spec : ℕ → ℕ → ℕ
+compute_fee_spec amount fee_bps = (amount * fee_bps) / 10000
+
+abbrev pub settle_transfer_spec : ClearingState → ℕ → ℕ → ClearingState
+settle_transfer_spec s amount fee_bps =
+    cond (ltb s.src_bal (amount + MIN_RESERVE_CENTS))
+        s
+        (record {
+            src_bal = s.src_bal - amount;
+            dst_bal = s.dst_bal + (amount - compute_fee_spec amount fee_bps);
+            fee_pool = s.fee_pool + compute_fee_spec amount fee_bps;
+        })

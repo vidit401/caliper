@@ -1,0 +1,64 @@
+from Prim.Native.Nat use min, ℕ, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- Tunable constants (kept in sync with src/lib.rt)
+abbrev pub MIN_CLEARANCE : ℕ
+MIN_CLEARANCE = 2
+
+abbrev pub MAX_CLEARANCE : ℕ
+MAX_CLEARANCE = 5
+
+pub record AccessContext : Type 0 where
+  pub actor_tenant : ℕ
+  pub res_tenant : ℕ
+  pub actor_level : ℕ
+  pub req_level : ℕ
+  pub revoked : ℕ
+
+abbrev pub allow_access : AccessContext → Bool
+allow_access c =
+    eqb c.actor_tenant c.res_tenant
+        && eqb c.revoked 0
+        && leb c.req_level c.actor_level
+        && leb MIN_CLEARANCE c.actor_level
+
+abbrev pub delegated_level : ℕ → ℕ → ℕ
+delegated_level granter cap = min granter cap
+
+-- Cross-tenant access is always denied
+pub cross_tenant_always_denied :
+    (c : AccessContext) → c.actor_tenant ≢ c.res_tenant → allow_access c ≡ false
+cross_tenant_always_denied c h = grind
+
+-- Revoked principals are always denied
+pub revoked_principal_always_denied :
+    (c : AccessContext) → c.revoked ≢ 0 → allow_access c ≡ false
+revoked_principal_always_denied c h = grind
+
+-- Actors below the required clearance are denied
+pub insufficient_clearance_denied :
+    (c : AccessContext) → c.actor_level < c.req_level → allow_access c ≡ false
+insufficient_clearance_denied c h = grind
+
+-- Actors below the org-wide floor are denied
+pub below_floor_clearance_denied :
+    (c : AccessContext) → c.actor_level < MIN_CLEARANCE → allow_access c ≡ false
+below_floor_clearance_denied c h = grind
+
+-- Active same-tenant actors meeting clearance pass
+pub valid_same_tenant_allowed :
+    (c : AccessContext)
+    → c.actor_tenant ≡ c.res_tenant
+    → c.revoked ≡ 0
+    → c.req_level ≤ c.actor_level
+    → MIN_CLEARANCE ≤ c.actor_level
+    → allow_access c ≡ true
+valid_same_tenant_allowed c h1 h2 h3 h4 = grind
+
+-- Delegation never exceeds the granter's own level
+pub delegation_never_escalates :
+    (granter cap : ℕ) → delegated_level granter cap ≤ granter
+delegation_never_escalates granter cap = omega

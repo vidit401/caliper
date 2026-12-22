@@ -1,0 +1,66 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+-- Tunable constants (kept in sync with src/lib.rt)
+abbrev pub TIER1_BPS : ℕ
+TIER1_BPS = 500
+
+abbrev pub TIER2_BPS : ℕ
+TIER2_BPS = 1200
+
+abbrev pub TIER3_BPS : ℕ
+TIER3_BPS = 2200
+
+abbrev pub DISCOUNT_CAP_BPS : ℕ
+DISCOUNT_CAP_BPS = 2500
+
+abbrev pub TIER2_THRESHOLD : ℕ
+TIER2_THRESHOLD = 50
+
+abbrev pub TIER3_THRESHOLD : ℕ
+TIER3_THRESHOLD = 250
+
+abbrev pub tier_discount_bps : ℕ → ℕ
+tier_discount_bps qty =
+    cond (ltb qty TIER2_THRESHOLD)
+        TIER1_BPS
+        (cond (ltb qty TIER3_THRESHOLD) TIER2_BPS TIER3_BPS)
+
+abbrev pub compute_discount : ℕ → ℕ → ℕ
+compute_discount gross qty = (gross * tier_discount_bps qty) / 10000
+
+abbrev pub net_invoice : ℕ → ℕ → ℕ
+net_invoice gross qty = gross - compute_discount gross qty
+
+abbrev pub split_commission : ℕ → ℕ → ℕ × ℕ
+split_commission net rep_bps = ((net * rep_bps) / 10000, net - (net * rep_bps) / 10000)
+
+-- Every tier stays under DISCOUNT_CAP_BPS
+pub tier_bps_within_cap : (qty : ℕ) → tier_discount_bps qty ≤ DISCOUNT_CAP_BPS
+tier_bps_within_cap qty = grind
+
+-- Ordering more seats never drops the discount rate
+pub tier_bps_monotonic : (q1 q2 : ℕ) → q1 ≤ q2 → tier_discount_bps q1 ≤ tier_discount_bps q2
+tier_bps_monotonic q1 q2 h = grind
+
+-- Discount never exceeds gross invoice value
+pub discount_never_exceeds_gross : (gross qty : ℕ) → compute_discount gross qty ≤ gross
+discount_never_exceeds_gross gross qty = grind
+
+-- Net invoice never exceeds gross
+pub net_invoice_bounded : (gross qty : ℕ) → net_invoice gross qty ≤ gross
+net_invoice_bounded gross qty = grind
+
+-- Net + discount reconstructs gross exactly
+pub invoice_partition_exact :
+    (gross qty : ℕ) → net_invoice gross qty + compute_discount gross qty ≡ gross
+invoice_partition_exact gross qty = grind
+
+-- Rep and house shares sum back to net invoice
+pub commission_split_conserved :
+    (net rep_bps : ℕ)
+    → rep_bps ≤ 10000
+    → (split_commission net rep_bps).0 + (split_commission net rep_bps).1 ≡ net
+commission_split_conserved net rep_bps h = grind
